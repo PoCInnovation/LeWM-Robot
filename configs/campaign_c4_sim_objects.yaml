@@ -8,9 +8,12 @@
 # hasard parmi les 5 000 (~116 avec objets) ; la tâche réelle (canard)
 # est une manipulation d'objet.
 #
-# Ici : 290 épisodes tirés parmi les 2 000 avec objets — même volume que
-# c3_sim (VRAM), même fusion gelée (celle de c2), même recette 04 et LoRA
-# que le meilleur run de c3_sim. Seule la composition change.
+# Ici : 251 épisodes tirés parmi les 2 000 avec objets — même nombre de
+# paires que c3_sim (~50 700), même fusion gelée (celle de c2), même
+# recette 04 et LoRA que le meilleur run de c3_sim. Seule la composition
+# change. Les épisodes avec objets sont plus longs : 290 donnaient 58 561
+# paires (17,7 GB de latents, + 5 GB de réserve > 24 GB → latents en RAM,
+# 13,5 s par batch, mesuré le 2026-10-15) ; 251 × 202 ≈ 50 700.
 #
 # Lecture : ratio vs identité de C_lora sur la val réelle,
 #   contre 0,787 (c3_sim, même LoRA) et 0,752 (c3_real, réel seul).
@@ -21,16 +24,16 @@
 #   - real_data encodé (configs/campaign_c4_horizon.yaml l'encode) ;
 #   - poids de fusion de c2, extraits de c3_sim (hors git, à copier) :
 #     results/fusion_weights_sim/cross_attn_bd.pt
-# Durée (mesuré en c2/c3_sim sur la 4090) : 02 ≈ 10 min (290 épisodes),
+# Durée (mesuré en c2/c3_sim sur la 4090) : 02 ≈ 2 min (128 cœurs),
 # 04 L4 ≈ 15 × 19,7 s ≈ 5 min, LoRA ≈ 20 × 13,8 s ≈ 5 min, CEM
 # 128 × 0,52 s × (4+8+4+4) ≈ 22 min.
 # ═══════════════════════════════════════════════════════════════
 
 name: c4_sim_objects
 config: configs/rtx4090.yaml
-encoded_data: results/encoded/sim_objects_encoded.pt
+encoded_data: results/encoded/sim_objects251_encoded.pt
 encode_args: [--dataset-id, OctoEnSueur/so101_sim_wm, --task-indices, "0,3,4,5",
-              --max-episodes, 290, --no-augment]
+              --max-episodes, 251, --no-augment]
 fusion: cross_attn_bd
 real_data: results/encoded/encoded_data.pt         # duck_dataset_v3
 
