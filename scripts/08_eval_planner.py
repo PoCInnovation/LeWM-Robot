@@ -20,6 +20,11 @@ goal = frame de référence G pas après la position trouvée. Mêmes départs
 qu'en mode « same » à G égal : les deux runs se comparent départ par départ.
     progress_error : |avancement dans la référence − avancement réel de t|
                      (0 à 1) — qualité de la localisation
+Diagnostics : --align time (pas de tracker : position = avancement de t
+dans son épisode, reporté sur la référence) sépare l'erreur du tracker de
+l'effet du goal emprunté à une autre démo ; --reference self (référence =
+l'épisode lui-même, même phase) est un contrôle de cohérence : frames
+identiques, le tracker tombe juste et on retrouve le mode same.
 
 Métriques (espace normalisé, 1.0 = un écart-type de l'articulation) :
     mae_first : |action planifiée[0] - action démo[t]|     (celle que le MPC exécute)
@@ -127,6 +132,12 @@ def main():
     parser.add_argument("--subgoal-window", type=int, default=None,
                         help="Mode reference : pas examinés en avant pour se "
                              "relocaliser (défaut : 2 × G)")
+    parser.add_argument("--reference", default="next", choices=["next", "self"],
+                        help="Mode reference : épisode de val suivant, ou l'épisode "
+                             "lui-même (contrôle : redonne le mode same)")
+    parser.add_argument("--align", default="tracker", choices=["tracker", "time"],
+                        help="Mode reference : position dans la référence trouvée par "
+                             "le tracker, ou par l'avancement temporel (diagnostic)")
     parser.add_argument("--n-samples", type=int, default=1000)
     parser.add_argument("--n-elites", type=int, default=None,
                         help="Défaut : 10 %% de --n-samples")
@@ -183,6 +194,8 @@ def main():
     name = (f"cem-H{args.horizon}-N{args.n_samples}-it{args.n_iter}-{args.cost}"
             + (f"-G{goal_steps}" if goal_steps != args.horizon else "")
             + ("-ref" if reference else "")
+            + ("-self" if reference and args.reference == "self" else "")
+            + ("-time" if reference and args.align == "time" else "")
             + (f"-W{args.subgoal_window}" if reference and args.subgoal_window else ""))
     print(f"[Eval CEM] {name} — {len(starts)} départs (épisodes de val), "
           f"checkpoint {Path(args.predictor_ckpt).name}")
@@ -204,13 +217,15 @@ def main():
             first[ep] = min(first.get(ep, f), f)
             last[ep] = max(last.get(ep, f), f)
         episodes = sorted(first)
-        if len(episodes) < 2:
+        if len(episodes) < 2 and args.reference == "next":
             sys.exit("[ERREUR] --goal-source reference : il faut ≥ 2 épisodes de val.")
         ref_of = {e: episodes[(i + 1) % len(episodes)] for i, e in enumerate(episodes)}
-        ref_latents = {}                 # épisode → (T, N, D), démo entière
+        ref_latents = {}                 # (épisode, phase) → (T, N, D), démo entière
         episode_t = torch.as_tensor(data["episode_idx"])
         frame_t = torch.as_tensor(data["frame_idx"])
-        print(f"[Eval CEM] goals intermédiaires : référence = épisode de val suivant, "
+        print(f"[Eval CEM] goals intermédiaires : référence = "
+              + ("l'épisode lui-même" if args.reference == "self" else "épisode de val suivant")
+              + f", position par {'avancement temporel' if args.align == 'time' else 'tracker'}, "
               f"G = {goal_steps} pas, fenêtre {args.subgoal_window or 2 * goal_steps}")
 
     mae_first, mae_seq, base_first, base_seq, costs, latencies = [], [], [], [], [], []
@@ -227,17 +242,24 @@ def main():
                 z_goal = fusion(zw_t1[g:g + 1], zg_t1[g:g + 1])[0]      # frame t+G
         if reference:
             ep, t = int(episode_t[rows[0]]), int(frame_t[rows[0]])
-            ref = ref_of[ep]
-            if ref not in ref_latents:
-                ref_latents[ref] = fused(phase_chain(row_of, ref, first[ref], last[ref],
-                                                     frameskip), with_next=True)
-            tracker = SubgoalTracker(ref_latents[ref], lookahead=goal_steps,
+            if args.reference == "self":         # même phase que t : frames t + k·frameskip
+                ref, end = ep, t + (last[ep] - t) // frameskip * frameskip
+            else:
+                ref, end = ref_of[ep], last[ref_of[ep]]
+            key = (ref, (end - first[ref]) % frameskip)
+            if key not in ref_latents:
+                ref_latents[key] = fused(phase_chain(row_of, ref, first[ref], end, frameskip),
+                                         with_next=True)
+            tracker = SubgoalTracker(ref_latents[key], lookahead=goal_steps,
                                      window=args.subgoal_window)
-            for z in fused(phase_chain(row_of, ep, first[ep], t, frameskip)):
-                tracker.locate(z)                # le « robot » rejoue la démo jusqu'à t
+            progress_t = (t - first[ep]) / (last[ep] + frameskip - first[ep])
+            if args.align == "time":
+                tracker.index = round(progress_t * (len(tracker) - 1))
+            else:
+                for z in fused(phase_chain(row_of, ep, first[ep], t, frameskip)):
+                    tracker.locate(z)            # le « robot » rejoue la démo jusqu'à t
             z_goal = tracker.z_ref[tracker.goal_index]
-            progress_err.append(abs(tracker.progress
-                                    - (t - first[ep]) / (last[ep] + frameskip - first[ep])))
+            progress_err.append(abs(tracker.progress - progress_t))
             at_end.append(float(tracker.goal_index == len(tracker) - 1))
         if device == "cuda":
             torch.cuda.synchronize()
@@ -286,6 +308,7 @@ def main():
     if reference:
         result.update({
             "subgoal_window": args.subgoal_window or 2 * goal_steps,
+            "reference": args.reference, "align": args.align,
             "progress_error": mean(progress_err),
             "goal_at_ref_end": mean(at_end),
         })

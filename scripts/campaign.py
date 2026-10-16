@@ -70,7 +70,8 @@ def run_name(params: dict) -> str:
     short = {"lr": "lr", "n_layers": "L", "weight_decay": "wd", "dropout": "do",
              "lora_rank": "r", "horizon": "H", "n_samples": "N", "n_iter": "it",
              "cost": "", "seed": "seed", "rollout_horizon": "RH", "goal_steps": "G",
-             "goal_source": "", "subgoal_window": "W"}
+             "goal_source": "", "subgoal_window": "W",
+             "reference": "ref-", "align": "align-"}
     parts = []
     for k, v in params.items():
         if k == "residual":
