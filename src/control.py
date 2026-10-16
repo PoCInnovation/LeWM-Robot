@@ -4,7 +4,9 @@ Boucle MPC du world model sur le SO-101 : observation → latent → CEM → cib
 Séparé du matériel (scripts/09_robot_mpc.py) pour être testé sans robot :
     - `WorldModelAgent` : encode + fusionne les 2 caméras, planifie vers le
       latent goal (warm start), convertit la 1re action du plan en cible
-      articulaire (degrés) bornée autour de l'état courant ;
+      articulaire (degrés) bornée autour de l'état courant ; goal fixe
+      (`set_goal`) ou goals intermédiaires suivis sur une démo
+      (`set_reference`, src/subgoals.py) ;
     - `run_mpc` : boucle observation → action → attente d'un pas du modèle
       (frameskip frames) sur tout objet qui a l'API robot de lerobot
       (`get_observation()` / `send_action()`) ;
@@ -31,6 +33,7 @@ import torch
 
 from src.latents import ActionStats
 from src.planner import CEMPlanner, shift_plan
+from src.subgoals import SubgoalTracker
 
 # Ordre des articulations de duck_dataset_v3 (meta/info.json, action et
 # observation.state) — celui des actions du predictor.
@@ -64,6 +67,8 @@ class Step:
     cost: float                   # coût CEM final (distance latente au goal)
     plan_ms: float
     clipped: bool
+    ref_index: Optional[int] = None   # position localisée dans la démo de référence
+    goal_index: Optional[int] = None  # frame de la démo visée
 
 
 class WorldModelAgent:
@@ -90,6 +95,7 @@ class WorldModelAgent:
                                         ).expand(len(MOTORS)).clone()
         self.warm_start = warm_start
         self.z_goal: Optional[torch.Tensor] = None
+        self.tracker: Optional[SubgoalTracker] = None
         self._plan: Optional[torch.Tensor] = None
         self._used = 0                     # actions du plan déjà exécutées
 
@@ -102,26 +108,45 @@ class WorldModelAgent:
 
     def set_goal(self, wrist: torch.Tensor, front: torch.Tensor) -> None:
         self.z_goal = self.latent(wrist, front)
+        self.tracker = None
+        self._plan = None
+
+    def set_reference(self, frames: Sequence, lookahead: int,
+                      window: Optional[int] = None) -> None:
+        """Goals intermédiaires : frames = [(wrist, front), ...] d'une démo,
+        espacées d'un pas du modèle (frameskip frames), du début à la fin."""
+        z_ref = torch.stack([self.latent(w, f) for w, f in frames])
+        self.tracker = SubgoalTracker(z_ref, lookahead=lookahead, window=window)
+        self.z_goal = None
         self._plan = None
 
     def reset(self) -> None:
         self._plan = None
+        if self.tracker is not None:
+            self.tracker.reset()
 
     def act(self, wrist: torch.Tensor, front: torch.Tensor,
             state: torch.Tensor) -> Step:
-        if self.z_goal is None:
-            raise RuntimeError("set_goal() avant act()")
+        if self.z_goal is None and self.tracker is None:
+            raise RuntimeError("set_goal() ou set_reference() avant act()")
         z = self.latent(wrist, front)
+        ref_index = goal_index = None
+        z_goal = self.z_goal
+        if self.tracker is not None:
+            z_goal, goal_index = self.tracker.update(z)
+            ref_index = self.tracker.index
         init = shift_plan(self._plan, max(1, self._used)) if self.warm_start else None
         t0 = time.time()
-        plan, diag = self.planner.plan(z, self.z_goal, return_diagnostics=True,
+        plan, diag = self.planner.plan(z, z_goal, return_diagnostics=True,
                                        init_mean=init)
         if self.planner.device.type == "cuda":
             torch.cuda.synchronize()
         plan_ms = (time.time() - t0) * 1000
         self._plan = plan.detach().float().cpu()
         self._used = 0
-        return self.follow(state, cost=float(diag["best_cost"][-1]), plan_ms=plan_ms)
+        step = self.follow(state, cost=float(diag["best_cost"][-1]), plan_ms=plan_ms)
+        step.ref_index, step.goal_index = ref_index, goal_index
+        return step
 
     def follow(self, state: torch.Tensor, cost: float = float("nan"),
                plan_ms: float = 0.0) -> Step:
@@ -155,6 +180,9 @@ def run_mpc(robot, agent: WorldModelAgent, *, frameskip: int, fps: float = 30.0,
     Sans `execute` : rien n'est envoyé (vérifier les cibles proposées en
     bougeant le bras à la main).
 
+    Avec une démo de référence (agent.set_reference), la boucle s'arrête
+    quand la scène est localisée sur sa dernière frame.
+
     actions_per_plan k > 1 : exécute les k premières actions du plan avant
     de replanifier (cibles recalculées depuis l'état mesuré) — le bras
     s'arrête k fois moins souvent pendant le CEM (~0,6 s sur 4090 pour
@@ -183,6 +211,7 @@ def run_mpc(robot, agent: WorldModelAgent, *, frameskip: int, fps: float = 30.0,
                      "action": step.action.tolist(), "cost": step.cost,
                      "plan_ms": step.plan_ms, "clipped": step.clipped,
                      "executed": execute, "replanned": replan,
+                     "ref_index": step.ref_index, "goal_index": step.goal_index,
                      "sent": [float(sent[f"{m}.pos"]) for m in MOTORS] if sent else None}
             log.append(entry)
             if out:
@@ -193,11 +222,17 @@ def run_mpc(robot, agent: WorldModelAgent, *, frameskip: int, fps: float = 30.0,
                 print(f"[MPC] pas {i:3d}  "
                       + (f"coût {step.cost:.4f}  plan {step.plan_ms:.0f} ms  " if replan
                          else "(suite du plan)  ")
+                      + (f"démo {step.ref_index}→{step.goal_index}  "
+                         if step.goal_index is not None else "")
                       + f"Δ cible {delta}{'  (borné)' if step.clipped else ''}"
                       + ("" if execute else "  [non envoyé]"))
             if replan and stop_cost is not None and step.cost <= stop_cost:
                 if verbose:
                     print(f"[MPC] coût ≤ {stop_cost} : goal atteint (au sens du latent)")
+                break
+            if replan and agent.tracker is not None and agent.tracker.done:
+                if verbose:
+                    print("[MPC] scène localisée sur la fin de la démo de référence : arrêt")
                 break
             if execute:
                 sleep(max(0.0, step_s - (time.time() - t_sent)))

@@ -12,6 +12,15 @@ tirés dans les épisodes de validation (jamais vus par 04) :
     G > H : goal plus loin que l'horizon, comme sur le robot (goal = fin de
     la tâche) : seul mae_first compte alors (l'action que le MPC exécute).
 
+--goal-source reference : goals intermédiaires pris sur une AUTRE démo,
+comme le ferait le robot (09 --goal-demo). Démo de référence = épisode de
+val suivant ; un SubgoalTracker (src/subgoals.py) suit l'épisode courant de
+son début jusqu'à t, pas par pas, comme si le robot rejouait la démo, puis
+goal = frame de référence G pas après la position trouvée. Mêmes départs
+qu'en mode « same » à G égal : les deux runs se comparent départ par départ.
+    progress_error : |avancement dans la référence − avancement réel de t|
+                     (0 à 1) — qualité de la localisation
+
 Métriques (espace normalisé, 1.0 = un écart-type de l'articulation) :
     mae_first : |action planifiée[0] - action démo[t]|     (celle que le MPC exécute)
     mae_seq   : même chose moyennée sur les H pas
@@ -47,12 +56,35 @@ from src.config import load_config, set_seed, setup_hardware
 from src.data import split_train_val
 from src.latents import LatentPairs, frameskip_pairs, load_encoded
 from src.planner import CEMConfig, CEMPlanner
+from src.subgoals import SubgoalTracker
 from src.tracking import add_wandb_args, tracker_from_args
 
 
 def resolve(p) -> Path:
     p = Path(p)
     return p if p.is_absolute() else ROOT / p
+
+
+def val_rows(data: dict, val_idx: torch.Tensor) -> dict:
+    """{(épisode, frame): ligne} des paires de val (1re ligne si doublon)."""
+    episode = torch.as_tensor(data["episode_idx"])
+    frame = torch.as_tensor(data["frame_idx"])
+    row_of = {}
+    for r in val_idx.tolist():
+        row_of.setdefault((int(episode[r]), int(frame[r])), r)
+    return row_of
+
+
+def phase_chain(row_of: dict, ep: int, first: int, frame: int, stride: int) -> list:
+    """Lignes des frames de l'épisode espacées de stride (pas du modèle) qui
+    mènent du début de l'épisode à `frame` incluse."""
+    f = first + (frame - first) % stride
+    rows = []
+    while f <= frame:
+        if (ep, f) in row_of:
+            rows.append(row_of[(ep, f)])
+        f += stride
+    return rows
 
 
 def plan_starts(data: dict, val_idx: torch.Tensor, horizon: int, stride: int = 1):
@@ -66,11 +98,7 @@ def plan_starts(data: dict, val_idx: torch.Tensor, horizon: int, stride: int = 1
     Returns:
         liste de listes de H lignes de paires (dans les latents)
     """
-    episode = torch.as_tensor(data["episode_idx"])
-    frame = torch.as_tensor(data["frame_idx"])
-    row_of = {}
-    for r in val_idx.tolist():
-        row_of.setdefault((int(episode[r]), int(frame[r])), r)
+    row_of = val_rows(data, val_idx)
     starts = []
     for (ep, f), r in sorted(row_of.items()):
         rows = [row_of.get((ep, f + k * stride)) for k in range(horizon)]
@@ -92,6 +120,13 @@ def main():
                         help="Goal = frame t + goal_steps × frameskip (défaut : "
                              "--horizon). Plus grand que l'horizon : goal lointain, "
                              "comme sur le robot.")
+    parser.add_argument("--goal-source", default="same", choices=["same", "reference"],
+                        help="same : goal = frame t+G du même épisode ; reference : "
+                             "goal intermédiaire suivi sur une autre démo de val "
+                             "(G = avance du goal sur la position localisée)")
+    parser.add_argument("--subgoal-window", type=int, default=None,
+                        help="Mode reference : pas examinés en avant pour se "
+                             "relocaliser (défaut : 2 × G)")
     parser.add_argument("--n-samples", type=int, default=1000)
     parser.add_argument("--n-elites", type=int, default=None,
                         help="Défaut : 10 %% de --n-samples")
@@ -144,13 +179,42 @@ def main():
         cost_type=args.cost, precision=args.precision or hw["precision"],
         rollout_chunk=args.rollout_chunk))
 
+    reference = args.goal_source == "reference"
     name = (f"cem-H{args.horizon}-N{args.n_samples}-it{args.n_iter}-{args.cost}"
-            + (f"-G{goal_steps}" if goal_steps != args.horizon else ""))
+            + (f"-G{goal_steps}" if goal_steps != args.horizon else "")
+            + ("-ref" if reference else "")
+            + (f"-W{args.subgoal_window}" if reference and args.subgoal_window else ""))
     print(f"[Eval CEM] {name} — {len(starts)} départs (épisodes de val), "
           f"checkpoint {Path(args.predictor_ckpt).name}")
 
+    def fused(rows: list, with_next: bool = False) -> torch.Tensor:
+        """Latents fusionnés (len(rows) [+1], N, D) des frames t des lignes
+        (+ la frame t+frameskip de la dernière)."""
+        zw, zg, zw1, zg1, _ = latents.fetch(torch.tensor(rows))
+        with torch.no_grad():
+            z = fusion(zw, zg)
+            if with_next:
+                z = torch.cat([z, fusion(zw1[-1:], zg1[-1:])])
+        return z
+
+    if reference:
+        row_of = val_rows(data, val_idx)
+        first, last = {}, {}
+        for ep, f in row_of:
+            first[ep] = min(first.get(ep, f), f)
+            last[ep] = max(last.get(ep, f), f)
+        episodes = sorted(first)
+        if len(episodes) < 2:
+            sys.exit("[ERREUR] --goal-source reference : il faut ≥ 2 épisodes de val.")
+        ref_of = {e: episodes[(i + 1) % len(episodes)] for i, e in enumerate(episodes)}
+        ref_latents = {}                 # épisode → (T, N, D), démo entière
+        episode_t = torch.as_tensor(data["episode_idx"])
+        frame_t = torch.as_tensor(data["frame_idx"])
+        print(f"[Eval CEM] goals intermédiaires : référence = épisode de val suivant, "
+              f"G = {goal_steps} pas, fenêtre {args.subgoal_window or 2 * goal_steps}")
+
     mae_first, mae_seq, base_first, base_seq, costs, latencies = [], [], [], [], [], []
-    deg_first = []
+    deg_first, progress_err, at_end = [], [], []
     std = torch.tensor(stats.std)
     for rows in starts:
         idx = torch.tensor(rows)
@@ -159,7 +223,22 @@ def main():
         g = goal_steps - 1
         with torch.no_grad():
             z_current = fusion(zw_t[:1], zg_t[:1])[0]
-            z_goal = fusion(zw_t1[g:g + 1], zg_t1[g:g + 1])[0]      # frame t+G
+            if not reference:
+                z_goal = fusion(zw_t1[g:g + 1], zg_t1[g:g + 1])[0]      # frame t+G
+        if reference:
+            ep, t = int(episode_t[rows[0]]), int(frame_t[rows[0]])
+            ref = ref_of[ep]
+            if ref not in ref_latents:
+                ref_latents[ref] = fused(phase_chain(row_of, ref, first[ref], last[ref],
+                                                     frameskip), with_next=True)
+            tracker = SubgoalTracker(ref_latents[ref], lookahead=goal_steps,
+                                     window=args.subgoal_window)
+            for z in fused(phase_chain(row_of, ep, first[ep], t, frameskip)):
+                tracker.locate(z)                # le « robot » rejoue la démo jusqu'à t
+            z_goal = tracker.z_ref[tracker.goal_index]
+            progress_err.append(abs(tracker.progress
+                                    - (t - first[ep]) / (last[ep] + frameskip - first[ep])))
+            at_end.append(float(tracker.goal_index == len(tracker) - 1))
         if device == "cuda":
             torch.cuda.synchronize()
         t0 = time.time()
@@ -202,7 +281,14 @@ def main():
         "final_cost": mean(costs),
         "ms_per_plan": mean(latencies),
         "checkpoint": str(args.predictor_ckpt),
+        "goal_source": args.goal_source,
     }
+    if reference:
+        result.update({
+            "subgoal_window": args.subgoal_window or 2 * goal_steps,
+            "progress_error": mean(progress_err),
+            "goal_at_ref_end": mean(at_end),
+        })
     out = resolve(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w") as f:
@@ -214,6 +300,10 @@ def main():
           f"~{result['mae_first_deg']:.1f}°)  séquence {result['mae_seq']:.3f} "
           f"(ratio {result['mae_seq_ratio']:.3f})  "
           f"{result['ms_per_plan']:.0f} ms/plan  → {out}")
+    if reference:
+        print(f"[Eval CEM] localisation dans la référence : erreur d'avancement "
+              f"{result['progress_error']:.3f}, goal = fin de la démo pour "
+              f"{100 * result['goal_at_ref_end']:.0f} % des départs")
 
     run = tracker_from_args(args, default_name=name, cfg=cfg, root=ROOT,
                             extra_config={"phase": "CEM_eval"})

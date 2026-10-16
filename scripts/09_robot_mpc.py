@@ -17,8 +17,12 @@ Prérequis :
       (mêmes positions, 640 × 480) que pour l'enregistrement de
       duck_dataset_v3 : le modèle ne connaît que ce point de vue ;
     - un goal : --goal-file (capturé avec --save-goal, la scène mise à la
-      main dans l'état voulu) ou --goal-episode (dernière frame d'une démo,
-      demande les vidéos du dataset).
+      main dans l'état voulu), --goal-episode (dernière frame d'une démo)
+      ou --goal-demo (goals intermédiaires : suit toute une démo, goal =
+      frame de la démo --lookahead pas devant la position reconnue — le
+      CEM s'effondre sur un goal lointain, cf. BILAN_c4). Ces deux derniers
+      demandent les vidéos du dataset. La scène de départ doit ressembler au
+      début de la démo choisie (objet au même endroit).
 
 Usage:
     # 1. capturer une image-goal (scène dans l'état final voulu)
@@ -28,6 +32,8 @@ Usage:
     python scripts/09_robot_mpc.py --predictor-ckpt results/campaign/c3_real/best_predictor.pt \\
         --port /dev/ttyACM0 --robot-id <id> --wrist-cam 0 --front-cam 2 \\
         --goal-file results/goals/canard.pt
+    #    ou en suivant la démo 3 (goals intermédiaires)
+        ... --goal-demo 3 --lookahead 4
     # 3. exécution
     ... --execute
     # sans matériel (test de la chaîne) : --fake
@@ -71,8 +77,10 @@ def make_robot(args):
         max_relative_target=float(args.max_step_deg)))
 
 
-def goal_from_episode(cfg, episode: int):
-    """Images de la dernière frame d'un épisode du dataset d'entraînement."""
+def episode_frames(cfg, episode: int, stride: int = 0):
+    """Images (wrist, front) d'un épisode du dataset d'entraînement : toutes
+    les `stride` frames du début à la fin (dernière frame incluse), ou la
+    dernière seule si stride = 0."""
     from src.data import LeRobotDataConfig, LeRobotPairsDataset
     ds = LeRobotPairsDataset(LeRobotDataConfig(
         dataset_id=cfg["dataset"]["hf_id"], wrist_key=cfg["dataset"]["wrist_key"],
@@ -81,8 +89,15 @@ def goal_from_episode(cfg, episode: int):
     frames = [ds.pair_frame(i) for i in range(len(ds)) if ds.pair_episode(i) == episode]
     if not frames:
         sys.exit(f"[ERREUR] épisode {episode} absent du dataset")
-    sample = ds.frame_sample(max(frames) + cfg["dataset"]["delta_timesteps"])
-    return sample["wrist"], sample["global"]
+    end = max(frames) + cfg["dataset"]["delta_timesteps"]
+    picked = list(range(min(frames), end + 1, stride)) if stride else [end]
+    if picked[-1] != end:
+        picked.append(end)
+    out = []
+    for f in picked:
+        sample = ds.frame_sample(f)
+        out.append((sample["wrist"], sample["global"]))
+    return out
 
 
 def main():
@@ -103,6 +118,14 @@ def main():
     parser.add_argument("--goal-file", default=None, help="Goal capturé par --save-goal")
     parser.add_argument("--goal-episode", type=int, default=None,
                         help="Goal = dernière frame de cet épisode du dataset")
+    parser.add_argument("--goal-demo", type=int, default=None,
+                        help="Goals intermédiaires : suit cet épisode du dataset")
+    parser.add_argument("--lookahead", type=int, default=None,
+                        help="--goal-demo : avance du goal sur la position "
+                             "reconnue dans la démo, en pas (défaut : --horizon)")
+    parser.add_argument("--subgoal-window", type=int, default=None,
+                        help="--goal-demo : pas examinés en avant pour se "
+                             "relocaliser (défaut : 2 × lookahead)")
     parser.add_argument("--save-goal", default=None,
                         help="Capture les images courantes comme goal et quitte")
     # planner (réglages : voir best.json de la campagne / 08)
@@ -166,16 +189,22 @@ def main():
                                 max_step_deg=args.max_step_deg,
                                 warm_start=not args.no_warm_start)
 
-        if args.goal_file:
-            goal = torch.load(resolve(args.goal_file), weights_only=False)
-            goal_wrist, goal_front = goal["wrist"], goal["front"]
-        elif args.goal_episode is not None:
-            goal_wrist, goal_front = goal_from_episode(cfg, args.goal_episode)
-        else:
-            sys.exit("[ERREUR] --goal-file ou --goal-episode requis (ou --save-goal)")
-        agent.set_goal(goal_wrist, goal_front)
-
         frameskip = meta["frameskip"]
+        if args.goal_demo is not None:
+            frames = episode_frames(cfg, args.goal_demo, stride=frameskip)
+            agent.set_reference(frames, lookahead=args.lookahead or args.horizon,
+                                window=args.subgoal_window)
+            print(f"[Goal] démo {args.goal_demo} : {len(frames)} frames de référence, "
+                  f"goal {agent.tracker.lookahead} pas devant la position reconnue")
+        elif args.goal_file:
+            goal = torch.load(resolve(args.goal_file), weights_only=False)
+            agent.set_goal(goal["wrist"], goal["front"])
+        elif args.goal_episode is not None:
+            agent.set_goal(*episode_frames(cfg, args.goal_episode)[0])
+        else:
+            sys.exit("[ERREUR] --goal-demo, --goal-file ou --goal-episode requis "
+                     "(ou --save-goal)")
+
         print(f"[MPC] {Path(args.predictor_ckpt).name} — actions {stats.mode}, "
               f"1 pas = {frameskip} frames ({frameskip / args.fps:.2f} s), "
               f"horizon {args.horizon} pas, CEM N={args.n_samples} it={args.n_iter}")
