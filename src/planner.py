@@ -46,7 +46,12 @@ class CEMConfig:
     # "cosine" / "mse" sur toute l'image ; "weighted_mse" : MSE par patch
     # pondérée par ce qui doit changer entre l'état courant et le goal (bras,
     # objet) — avec cosine/mse, le fond immobile domine le coût.
+    # "random" : contrôle sans modèle, coût tiré au hasard (générateur propre,
+    # seed `random_cost_seed`) — même tirage des candidats qu'un vrai coût à
+    # seed égale ; dit ce que le CEM rend quand le coût ne contient aucune
+    # information (prior + bruit des élites + effet des bornes).
     cost_type: str = "cosine"
+    random_cost_seed: int = 0
     elite_momentum: float = 0.0         # 0 = full refit, >0 = lisser entre iter
     device: str = "auto"
     # GPU (RTX 5090) :
@@ -76,6 +81,10 @@ class CEMPlanner:
         self.predictor.to(self.device).eval()
         from src.device import resolve_amp_dtype
         self.amp_dtype = resolve_amp_dtype(self.device, config.precision)
+        self._cost_gen = None
+        if config.cost_type == "random":
+            self._cost_gen = torch.Generator(device=self.device).manual_seed(
+                config.random_cost_seed)
 
     def _resolve_device(self) -> torch.device:
         if self.config.device == "auto":
@@ -132,7 +141,9 @@ class CEMPlanner:
                 init_mean.to(device=device, dtype=torch.float32).clone())
         std = torch.ones(cfg.horizon, cfg.action_dim, device=device) * cfg.initial_std
 
-        history = {"mean": [], "std": [], "best_cost": []}
+        # cost_spread : écart-type / moyenne des coûts des candidats (0 = coût
+        # plat, le tri des élites ne dépend plus que du bruit numérique)
+        history = {"mean": [], "std": [], "best_cost": [], "cost_spread": []}
 
         for iteration in range(cfg.n_iterations):
             # 1. Sample actions
@@ -159,6 +170,8 @@ class CEMPlanner:
             history["mean"].append(mean.detach().cpu())
             history["std"].append(std.detach().cpu())
             history["best_cost"].append(costs[elite_idx[0]].item())
+            history["cost_spread"].append(
+                (costs.float().std() / costs.float().mean().abs().clamp(min=1e-12)).item())
 
         if return_diagnostics:
             return mean, history
@@ -178,6 +191,8 @@ class CEMPlanner:
             costs : (n_samples,)
         """
         n = actions.shape[0]
+        if self._cost_gen is not None:
+            return torch.rand(n, generator=self._cost_gen, device=self.device)
         chunk = self.config.rollout_chunk if self.config.rollout_chunk > 0 else n
         out = []
         for s in range(0, n, chunk):

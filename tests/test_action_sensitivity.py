@@ -70,3 +70,33 @@ def test_a_predictor_that_ignores_the_action_has_no_spread(monkeypatch):
     assert abs(r["shuffled_ratio"] - 1.0) < 1e-6
     assert r["true_rank"] == 0.5 and r["top1"] == 0.0
     assert all(v == 0 for v in r["joint_effect"].values())
+
+
+def run_horizons(predictor, monkeypatch, horizons=(1, 2, 3)):
+    meta = {"action_stats": ActionStats(mean=[0.0] * 6, std=[1.0] * 6, low=[-9.0] * 6,
+                                        high=[9.0] * 6, mode="absolute"),
+            "frameskip": 1, "has_lora": False}
+    monkeypatch.setattr(sens, "load_world_model", lambda *a: (predictor, WristOnly(), meta))
+    return sens.measure_horizons(Path("toy.pt"), linear_data(), "all", {"seed": 0},
+                                 list(horizons), n_states=8, n_actions=16, seed=0,
+                                 device="cpu", elite_fraction=0.1)
+
+
+def test_horizon_sweep_ranks_the_played_sequence_first_when_the_action_drives(monkeypatch):
+    r = run_horizons(ActionDriven(), monkeypatch)
+    assert set(r["horizons"]) == {"1", "2", "3"}
+    for m in r["horizons"].values():
+        assert m["true_rank"] == 0.0 and m["elite_hit"] == 1.0 and m["top1"] == 1.0
+        assert m["cost_true"] < m["cost_identity"]
+
+
+def test_horizon_sweep_is_chance_when_the_action_is_ignored(monkeypatch):
+    r = run_horizons(Ignores(), monkeypatch)
+    for m in r["horizons"].values():
+        assert m["true_rank"] == 0.5 and m["elite_hit"] == 0.0 and m["top1"] == 0.0
+        assert m["spread_vs_error"] == 0.0
+
+
+def test_chains_stay_inside_one_episode():
+    data = {"episode_idx": torch.tensor([0, 0, 0, 1, 1]), "frame_idx": torch.tensor([0, 1, 2, 3, 4])}
+    assert sens.chains(data, torch.arange(5), 2, 1) == [[0, 1], [1, 2], [3, 4]]

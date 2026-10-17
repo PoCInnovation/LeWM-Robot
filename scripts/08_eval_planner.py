@@ -35,6 +35,18 @@ Métriques (espace normalisé, 1.0 = un écart-type de l'articulation) :
                   les départs) — deux réglages dont les intervalles se
                   recouvrent ne sont pas départagés
     ms_per_plan : latence d'un plan complet
+    plan_norm_first : |action planifiée[0]| moyen = distance au prior du CEM
+                  (0 en espace normalisé) — ≈ celle de --cost random : le
+                  CEM rend son prior plus du bruit
+    cost_spread_first / _last : écart-type / moyenne des coûts des candidats
+                  à la 1re / dernière itération (0 = coût plat)
+    per_start   : par départ (épisode, frame), action planifiée[0], action de
+                  la démo, erreurs — compare deux runs départ par départ
+                  (scripts/compare_cem.py : bootstrap apparié, accord des plans)
+
+Contrôle : --cost random (coût tiré au hasard, aucun modèle) = ce que rend le
+CEM quand le coût ne dit rien ; --seed change le tirage des candidats sans
+changer les départs (plancher de bruit de l'accord entre deux plans).
 
 Tourne depuis les latents pré-encodés (sortie de 02) : ni encodeur, ni vidéo.
 
@@ -142,7 +154,13 @@ def main():
     parser.add_argument("--n-elites", type=int, default=None,
                         help="Défaut : 10 %% de --n-samples")
     parser.add_argument("--n-iter", type=int, default=3)
-    parser.add_argument("--cost", default="cosine", choices=["cosine", "mse", "weighted_mse"])
+    parser.add_argument("--cost", default="cosine",
+                        choices=["cosine", "mse", "weighted_mse", "random"],
+                        help="random : contrôle, coût tiré au hasard (le modèle n'est "
+                             "pas déroulé)")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="Seed du tirage des candidats du CEM (défaut : seed de la "
+                             "config). Les départs restent ceux de la seed de la config.")
     parser.add_argument("--initial-std", type=float, default=1.0,
                         help="Écart-type initial (1.0 = celui du dataset)")
     parser.add_argument("--n-starts", type=int, default=64,
@@ -154,7 +172,7 @@ def main():
     args = parser.parse_args()
 
     cfg = load_config(ROOT / args.config)
-    set_seed(cfg["seed"])
+    set_seed(cfg["seed"] if args.seed is None else args.seed)
     hw = setup_hardware(cfg, verbose=False)
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -188,6 +206,7 @@ def main():
         n_iterations=args.n_iter, action_dim=meta["action_dim"],
         action_low=low, action_high=high, initial_std=args.initial_std,
         cost_type=args.cost, precision=args.precision or hw["precision"],
+        random_cost_seed=cfg["seed"] if args.seed is None else args.seed,
         rollout_chunk=args.rollout_chunk))
 
     reference = args.goal_source == "reference"
@@ -196,7 +215,8 @@ def main():
             + ("-ref" if reference else "")
             + ("-self" if reference and args.reference == "self" else "")
             + ("-time" if reference and args.align == "time" else "")
-            + (f"-W{args.subgoal_window}" if reference and args.subgoal_window else ""))
+            + (f"-W{args.subgoal_window}" if reference and args.subgoal_window else "")
+            + (f"-seed{args.seed}" if args.seed is not None else ""))
     print(f"[Eval CEM] {name} — {len(starts)} départs (épisodes de val), "
           f"checkpoint {Path(args.predictor_ckpt).name}")
 
@@ -230,6 +250,9 @@ def main():
 
     mae_first, mae_seq, base_first, base_seq, costs, latencies = [], [], [], [], [], []
     deg_first, progress_err, at_end = [], [], []
+    plan_norm, spread_first, spread_last, per_start = [], [], [], []
+    episode_all = torch.as_tensor(data["episode_idx"])
+    frame_all = torch.as_tensor(data["frame_idx"])
     std = torch.tensor(stats.std)
     for rows in starts:
         idx = torch.tensor(rows)
@@ -275,6 +298,17 @@ def main():
         base_first.append(float(act[0].abs().mean()))
         base_seq.append(float(act.abs().mean()))
         costs.append(diag["best_cost"][-1])
+        p0 = plan[0].float().cpu()
+        plan_norm.append(float(p0.abs().mean()))
+        spread_first.append(diag["cost_spread"][0])
+        spread_last.append(diag["cost_spread"][-1])
+        per_start.append({
+            "episode": int(episode_all[rows[0]]), "frame": int(frame_all[rows[0]]),
+            "plan_first": [round(float(v), 5) for v in p0],
+            "demo_first": [round(float(v), 5) for v in act[0].float().cpu()],
+            "mae_first": mae_first[-1], "base_first": base_first[-1],
+            "mae_seq": mae_seq[-1], "base_seq": base_seq[-1],
+        })
 
     def mean(x):
         return sum(x) / len(x)
@@ -301,9 +335,13 @@ def main():
         "mae_seq_ratio_ci95": ci95(mae_seq, base_seq),
         "mae_first_deg": mean(deg_first),
         "final_cost": mean(costs),
+        "plan_norm_first": mean(plan_norm),
+        "cost_spread_first": mean(spread_first),
+        "cost_spread_last": mean(spread_last),
         "ms_per_plan": mean(latencies),
         "checkpoint": str(args.predictor_ckpt),
         "goal_source": args.goal_source,
+        "seed": cfg["seed"] if args.seed is None else args.seed,
     }
     if reference:
         result.update({
@@ -312,6 +350,7 @@ def main():
             "progress_error": mean(progress_err),
             "goal_at_ref_end": mean(at_end),
         })
+    result["per_start"] = per_start      # en dernier : le résumé reste lisible en tête
     out = resolve(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w") as f:
@@ -323,6 +362,9 @@ def main():
           f"~{result['mae_first_deg']:.1f}°)  séquence {result['mae_seq']:.3f} "
           f"(ratio {result['mae_seq_ratio']:.3f})  "
           f"{result['ms_per_plan']:.0f} ms/plan  → {out}")
+    print(f"[Eval CEM] |action planifiée[0]| (distance au prior) {result['plan_norm_first']:.3f}  "
+          f"dispersion des coûts {result['cost_spread_first']:.4f} → "
+          f"{result['cost_spread_last']:.4f}")
     if reference:
         print(f"[Eval CEM] localisation dans la référence : erreur d'avancement "
               f"{result['progress_error']:.3f}, goal = fin de la démo pour "

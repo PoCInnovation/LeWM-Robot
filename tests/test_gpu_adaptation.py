@@ -350,3 +350,19 @@ class TestPredictorTrainingPath:
         loss = torch.nn.functional.mse_loss(out.float(), z)
         opt.zero_grad(set_to_none=True); loss.backward(); opt.step()
         assert torch.isfinite(loss)
+
+
+class TestRandomCostControl:
+    def test_random_cost_ignores_the_model_and_is_reproducible(self):
+        class Exploding(torch.nn.Module):
+            def forward(self, z, a):
+                raise AssertionError("le coût aléatoire ne doit pas dérouler le modèle")
+        cfg = dict(horizon=2, n_samples=64, n_elites=8, n_iterations=3, action_dim=6,
+                   device="cpu", cost_type="random", random_cost_seed=3)
+        z0, zg = torch.zeros(4, 8), torch.ones(4, 8)
+        torch.manual_seed(0)
+        p1, d1 = CEMPlanner(Exploding(), CEMConfig(**cfg)).plan(z0, zg, return_diagnostics=True)
+        torch.manual_seed(0)
+        p2 = CEMPlanner(Exploding(), CEMConfig(**cfg)).plan(z0, zg)
+        assert torch.equal(p1, p2)
+        assert len(d1["cost_spread"]) == 3 and all(s > 0 for s in d1["cost_spread"])
