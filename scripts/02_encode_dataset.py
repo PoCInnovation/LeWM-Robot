@@ -77,6 +77,10 @@ def main():
                              "config) : frames consécutives conservées (08) et "
                              "toutes les tâches représentées. Pour un gros dataset "
                              "(simulation) dont les latents ne tiendraient pas en VRAM.")
+    parser.add_argument("--episodes", default=None,
+                        help="Ne garde que ces épisodes (ex. 0,3,8), avant les "
+                             "autres filtres. Ex. : les épisodes de val pour une "
+                             "mesure sans GPU (scripts/10_action_sensitivity.py).")
     parser.add_argument("--task-indices", default=None,
                         help="Ne garde que les épisodes de ces tâches (task_index "
                              "du dataset LeRobot, ex. 0,3,4,5), avant --max-episodes. "
@@ -159,9 +163,13 @@ def main():
     )
     base_dataset = LeRobotPairsDataset(data_cfg)
     dataset = base_dataset
-    if args.max_episodes is not None or args.task_indices:
+    if args.max_episodes is not None or args.task_indices or args.episodes:
         episodes = sorted({base_dataset.pair_episode(i) for i in range(len(base_dataset))})
         n_all = len(episodes)
+        if args.episodes:
+            wanted = {int(e) for e in str(args.episodes).split(",") if e.strip()}
+            episodes = [e for e in episodes if e in wanted]
+            print(f"[EPISODES] {len(episodes)} épisodes demandés sur {n_all}")
         if args.task_indices:
             wanted = {int(t) for t in str(args.task_indices).split(",") if t.strip()}
             task_of = base_dataset.episode_tasks()
@@ -306,6 +314,7 @@ def main():
             "encoder_dtype": str(encoder.dtype_).replace("torch.", ""),
             "dataset_id":   cfg["dataset"]["hf_id"],
             "task_indices": args.task_indices,
+            "episodes": args.episodes,
             "seed":         cfg["seed"],
         },
         output_path,
