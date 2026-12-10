@@ -1,0 +1,32 @@
+# ═══════════════════════════════════════════════════════════════
+# c5_diag — pourquoi le goal pris sur la démo de référence fait pire que le
+# goal lointain (c5_subgoals, RH8 : reference-G4 1,418 [1,307–1,562] contre
+# G20 1,308 et goal de la même démo 0,940), alors que le tracker se décale
+# de 10 % de l'épisode et vise la fin de la démo pour 18 % des départs.
+#
+#   reference-G4-align-time   pas de tracker : position = avancement de t
+#                             reporté sur la référence. ≈ 1,4 → c'est le goal
+#                             emprunté qui est mauvais ; ≈ 0,94 → le tracker
+#   reference-G4-W4           fenêtre de relocalisation réduite à 4 pas
+#                             (moins d'avance prise par le tracker)
+#   reference-G8-align-time   goal plus loin sur la référence, sans tracker
+#
+# Même machine que c5_subgoals (latents déjà encodés). Durée mesurée en
+# c5 : 1,94 s par plan à H = 4 → 128 × 1,94 s ≈ 4 min par run, ~15 min.
+# ═══════════════════════════════════════════════════════════════
+
+name: c5_diag
+config: configs/rtx4090.yaml
+encoded_data: results/encoded/encoded_data.pt     # duck_dataset_v3
+encode_args: [--no-augment]
+fusion: cross_attn_bd
+real_data: null
+
+stages:
+  - name: D_rh8
+    script: "08"
+    predictor_ckpt: results/campaign/c4_multistep/best_predictor.pt
+    fixed: {n_starts: 128, rollout_chunk: 500, n_iter: 3, n_samples: 1000, cost: cosine,
+            horizon: 4, goal_source: reference}
+    variants: [{goal_steps: 4, align: time}, {goal_steps: 4, subgoal_window: 4},
+               {goal_steps: 8, align: time}]

@@ -22,12 +22,22 @@ import yaml
 
 
 def load_config(path: str | Path) -> Dict[str, Any]:
-    """Charge une config YAML."""
+    """
+    Charge une config YAML.
+
+    Une clé `base: autre.yaml` (chemin relatif au fichier) charge d'abord
+    cette config puis applique les valeurs du fichier par-dessus — une config
+    machine ne liste que ce qui change (ex. configs/rtx4090.yaml).
+    """
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"Config introuvable : {path}")
     with open(path) as f:
-        return yaml.safe_load(f)
+        cfg = yaml.safe_load(f) or {}
+    base = cfg.pop("base", None)
+    if base:
+        cfg = merge_configs(load_config(path.parent / base), cfg)
+    return cfg
 
 
 def merge_configs(base: Dict, override: Dict) -> Dict:
@@ -81,7 +91,7 @@ def log_environment() -> None:
 
 def hardware_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Section `hardware` du YAML avec des défauts sûrs (cible RTX 4090).
+    Section `hardware` du YAML avec des défauts sûrs (cible RTX 5090).
 
     Clés :
         tf32            : bool   — TF32 pour les matmuls fp32 (défaut True)
@@ -90,16 +100,25 @@ def hardware_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
                                    "fp16" / "fp32"
         data_device     : str    — "auto" / "cuda" / "cpu" : où héberger les
                                    latents pré-encodés pendant le training
+        vram_reserve_gb : float  — VRAM laissée au training quand les latents
+                                   sont hébergés en VRAM (défaut 5)
         num_workers     : int|"auto" — workers DataLoader (encodage)
         compile         : bool   — torch.compile du predictor (défaut False)
+        power_limit_percent : float — pourcentage du TGP NVIDIA (défaut 80)
+        power_limit_required: bool  — refuser le calcul si inapplicable
+        gpu_index       : int    — index nvidia-smi/PyTorch (défaut 0)
     """
     defaults = {
         "tf32": True,
         "cudnn_benchmark": True,
         "precision": "auto",
         "data_device": "auto",
+        "vram_reserve_gb": 5.0,
         "num_workers": "auto",
         "compile": False,
+        "power_limit_percent": 80,
+        "power_limit_required": True,
+        "gpu_index": 0,
     }
     hw = dict(defaults)
     hw.update(cfg.get("hardware") or {})
@@ -107,9 +126,15 @@ def hardware_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def setup_hardware(cfg: Dict[str, Any], verbose: bool = True) -> Dict[str, Any]:
-    """Applique la section `hardware` (TF32, cuDNN) et la renvoie."""
-    from src.device import configure_backend
+    """Applique la section `hardware` (limite de puissance, TF32, cuDNN)."""
+    from src.device import configure_backend, configure_power_limit
     hw = hardware_config(cfg)
+    configure_power_limit(
+        percent=float(hw["power_limit_percent"]),
+        gpu_index=int(hw["gpu_index"]),
+        required=bool(hw["power_limit_required"]),
+        verbose=verbose,
+    )
     configure_backend(tf32=bool(hw["tf32"]),
                       cudnn_benchmark=bool(hw["cudnn_benchmark"]),
                       verbose=verbose)

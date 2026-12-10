@@ -1,17 +1,17 @@
-# Contributing to [PROJECT'S NAME]
+# Contributing to LeWM-Robot
 
 ## Create an issue
 
-- If you've encountered a bug, open a [Bug Report](https://github.com/PoCInnovation/$REPOSITORY/issues/new?assignees=&labels=&template=bug_report.md&title=).
-- If you want [PROJECT'S NAME] to have a new functionality, open a [Feature Request](https://github.com/PoCInnovation/$REPOSITORY/issues/new?assignees=&labels=&template=feature_request.md&title=).
+- If you've encountered a bug, open a [Bug Report](https://github.com/PoCInnovation/LeWM-Robot/issues/new?assignees=&labels=&template=bug_report.yml&title=).
+- If you want LeWM-Robot to have a new functionality, open a [Feature Request](https://github.com/PoCInnovation/LeWM-Robot/issues/new?assignees=&labels=&template=feature_request.yml&title=).
 
 ## Resolve an issue
 
-Select an [issue](https://github.com/PoCInnovation/$REPOSITORY/issues) that you want to resolve.
+Select an [issue](https://github.com/PoCInnovation/LeWM-Robot/issues) that you want to resolve.
 
 The recommended workflow is to fork this repository and open pull requests from your fork.
 
-### 1. Fork, clone & configure [PROJECT'S NAME] upstream
+### 1. Fork, clone & configure LeWM-Robot upstream
 
 - Click on the _Fork_ button on GitHub
 - Clone the original repository
@@ -19,10 +19,10 @@ The recommended workflow is to fork this repository and open pull requests from 
 
 ```sh
 # Clone original repository
-git clone git@github.com:PoCInnovation/$REPOSITORY.git
+git clone git@github.com:PoCInnovation/LeWM-Robot.git
 
 # Add your fork as a remote
-git remote add <fork_name> https://github.com/$YOUR_GITHUB_USER/$REPOSITORY.git
+git remote add <fork_name> https://github.com/$YOUR_GITHUB_USER/LeWM-Robot.git
 ```
 
 ### 2. Create a pull request
@@ -40,7 +40,7 @@ git commit -s
 # Push your new branch
 git push <fork name>
 
-# Create a new pull request from https://github.com/PoCInnovation/$REPOSITORY/pulls
+# Create a new pull request from https://github.com/PoCInnovation/LeWM-Robot/pulls
 ```
 
 ### 3. Update your pull request with latest changes
@@ -61,6 +61,15 @@ git rebase main
 # Update your pull request with latest changes
 git push -f <fork name>
 ```
+
+## Before opening a pull request
+
+- Run the test suite: `python -m pytest tests/ -q` (CPU is enough).
+- Never commit a token or a key: use the `HF_TOKEN` / `WANDB_API_KEY` environment variables, or
+  the git-ignored `configs/hf_token.txt`.
+- Do not commit checkpoints (`*.pt`) or encoded latents; results JSON and logs are welcome.
+- If you change a result chart or the architecture, regenerate the figures with
+  `python docs/figures/make_figures.py` and `python docs/figures/make_diagram.py`.
 
 ## Commits
 

@@ -1,0 +1,61 @@
+# ═══════════════════════════════════════════════════════════════
+# Campagne c5_subgoals — goals intermédiaires suivis sur une démo de
+# référence (piste n°1 de results/campaign/BILAN_c4.md), sans réentraîner.
+#
+# En c4, le CEM est autour de 1 quand le goal est à portée de son horizon
+# (H = G = 4 : RH8 0,940 [0,872–1,017]) et s'effondre sur un goal lointain
+# (G = 20 : 1,19 à 1,31) — or sur le robot, le goal est la fin de la tâche.
+# Ici, goal = frame d'une AUTRE démo de val, G pas devant la position où
+# un SubgoalTracker (src/subgoals.py) reconnaît la scène, comme le ferait
+# 09 --goal-demo. Question : ce goal emprunté à une autre démo (objet
+# ailleurs, autre vitesse) garde-t-il le ratio du goal de la même démo ?
+#
+#   cosine-H4                    contrôle : goal de la même démo à 4 pas
+#                                (mêmes départs que reference-G4)
+#   cosine-H4-G20                contrôle : goal lointain (cas c4 du robot)
+#   cosine-H4-reference-G4/6/8   goal de la démo de référence, 4/6/8 pas
+#                                devant la position reconnue
+#   cosine-H6-reference-G6       horizon 6 : meilleur réglage de c3_real (0,988)
+#
+# À lire : mae_first_ratio et son IC, et progress_error (qualité de la
+# localisation, 0 = parfaite). Si reference-G4 ≈ cosine-H4 et ≪ G20, la
+# piste tient pour le robot ; si reference-G4 ≈ G20, le goal emprunté est
+# le problème (la scène de la référence ne correspond pas à la nôtre).
+#
+# Checkpoints (hors git, à copier sur la machine) :
+#   results/campaign/c4_multistep/best_predictor.pt   (RH=8, meilleur de c4)
+#   results/campaign/c3_real/best_predictor.pt        (one-step, référence c3)
+#
+# Durée (mesurée en c4 sur la 4090, N = 1000 : 1,81 s par plan à H = 4,
+# 2,71 s à H = 6) : 128 départs × (5 × 1,81 + 2,71) s ≈ 25 min par
+# checkpoint, + ~1 min de chargement par run (12 runs) + 02 en --no-augment
+# (27 s d'encodage en c4, hors téléchargement des vidéos) → ~1 h 05.
+# ═══════════════════════════════════════════════════════════════
+
+name: c5_subgoals
+config: configs/rtx4090.yaml
+encoded_data: results/encoded/encoded_data.pt     # duck_dataset_v3
+encode_args: [--no-augment]                        # cf. configs/campaign_c4_horizon.yaml
+fusion: cross_attn_bd
+real_data: null
+
+stages:
+  - name: D_rh8
+    script: "08"
+    predictor_ckpt: results/campaign/c4_multistep/best_predictor.pt
+    fixed: {n_starts: 128, rollout_chunk: 500, n_iter: 3, n_samples: 1000, cost: cosine}
+    variants: [{horizon: 4}, {horizon: 4, goal_steps: 20},
+               {horizon: 4, goal_source: reference, goal_steps: 4},
+               {horizon: 4, goal_source: reference, goal_steps: 6},
+               {horizon: 4, goal_source: reference, goal_steps: 8},
+               {horizon: 6, goal_source: reference, goal_steps: 6}]
+
+  - name: D_c3_real
+    script: "08"
+    predictor_ckpt: results/campaign/c3_real/best_predictor.pt
+    fixed: {n_starts: 128, rollout_chunk: 500, n_iter: 3, n_samples: 1000, cost: cosine}
+    variants: [{horizon: 4}, {horizon: 4, goal_steps: 20},
+               {horizon: 4, goal_source: reference, goal_steps: 4},
+               {horizon: 4, goal_source: reference, goal_steps: 6},
+               {horizon: 4, goal_source: reference, goal_steps: 8},
+               {horizon: 6, goal_source: reference, goal_steps: 6}]

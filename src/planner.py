@@ -36,17 +36,29 @@ class CEMConfig:
     n_elites: int = 20                  # top-K à garder
     n_iterations: int = 3               # raffinements
     action_dim: int = 6                 # 6 servos SO-101
-    action_low: float = -1.0            # bornes des actions (normalisées)
-    action_high: float = 1.0
+    # Bornes en espace NORMALISÉ (celui du training, cf. ActionStats) :
+    # scalaires ou tenseurs (action_dim,) — ActionStats.normalized_bounds().
+    # Les actions renvoyées sont normalisées : ActionStats.denormalize avant
+    # de les afficher ou de les envoyer au robot.
+    action_low: "float | torch.Tensor" = -1.0
+    action_high: "float | torch.Tensor" = 1.0
     initial_std: float = 1.0
-    cost_type: str = "cosine"           # "cosine" / "mse"
+    # "cosine" / "mse" sur toute l'image ; "weighted_mse" : MSE par patch
+    # pondérée par ce qui doit changer entre l'état courant et le goal (bras,
+    # objet) — avec cosine/mse, le fond immobile domine le coût.
+    # "random" : contrôle sans modèle, coût tiré au hasard (générateur propre,
+    # seed `random_cost_seed`) — même tirage des candidats qu'un vrai coût à
+    # seed égale ; dit ce que le CEM rend quand le coût ne contient aucune
+    # information (prior + bruit des élites + effet des bornes).
+    cost_type: str = "cosine"
+    random_cost_seed: int = 0
     elite_momentum: float = 0.0         # 0 = full refit, >0 = lisser entre iter
     device: str = "auto"
-    # GPU (RTX 4090) :
+    # GPU (RTX 5090) :
     #   precision     : "auto" = rollouts en autocast bf16 sur CUDA (x2 sur le
     #                   predictor, coût calculé en fp32) ; "fp32" pour désactiver
     #   rollout_chunk : nb de candidats déroulés par passe (0 = tous d'un coup).
-    #                   Permet n_samples=2000-5000 sans OOM : la VRAM du rollout
+    #                   Borne la mémoire des candidats ; ajuster si OOM. La VRAM
     #                   ~ chunk × N_tokens × D × n_layers.
     precision: str = "auto"
     rollout_chunk: int = 0
@@ -69,6 +81,10 @@ class CEMPlanner:
         self.predictor.to(self.device).eval()
         from src.device import resolve_amp_dtype
         self.amp_dtype = resolve_amp_dtype(self.device, config.precision)
+        self._cost_gen = None
+        if config.cost_type == "random":
+            self._cost_gen = torch.Generator(device=self.device).manual_seed(
+                config.random_cost_seed)
 
     def _resolve_device(self) -> torch.device:
         if self.config.device == "auto":
@@ -77,7 +93,8 @@ class CEMPlanner:
 
     @torch.no_grad()
     def plan(self, z_current: torch.Tensor, z_goal: torch.Tensor,
-             return_diagnostics: bool = False) -> torch.Tensor:
+             return_diagnostics: bool = False,
+             init_mean: Optional[torch.Tensor] = None) -> torch.Tensor:
         """
         Trouve la séquence d'actions optimale.
 
@@ -86,6 +103,8 @@ class CEMPlanner:
                         (ou (1, N, D), sera squeezé si batch_size=1)
             z_goal    : (N, D) latent fusionné de l'image-goal
             return_diagnostics : si True, renvoie aussi les coûts et stats
+            init_mean : (horizon, action_dim) moyenne initiale (warm start
+                        MPC : plan précédent décalé d'un pas) ; None = 0
 
         Returns:
             actions : (horizon, action_dim) séquence d'actions optimales
@@ -103,19 +122,35 @@ class CEMPlanner:
         N, D = z_current.shape
         z_current = z_current.to(device)
         z_goal = z_goal.to(device)
+        low = torch.as_tensor(cfg.action_low, dtype=torch.float32,
+                              device=device).expand(cfg.action_dim)
+        high = torch.as_tensor(cfg.action_high, dtype=torch.float32,
+                               device=device).expand(cfg.action_dim)
+
+        # Poids par patch du coût "weighted_mse" (une fois par plan) :
+        # écart courant → goal du patch, plus la moyenne des écarts pour que
+        # le reste de l'image compte encore (un bras qui bouge ailleurs doit
+        # coûter). Somme = 1.
+        diff = ((z_goal.float() - z_current.float()) ** 2).mean(-1)      # (N,)
+        w = diff + diff.mean()
+        self._patch_weights = w / w.sum().clamp(min=1e-12)
 
         # Init distribution
-        mean = torch.zeros(cfg.horizon, cfg.action_dim, device=device)
+        mean = (torch.zeros(cfg.horizon, cfg.action_dim, device=device)
+                if init_mean is None else
+                init_mean.to(device=device, dtype=torch.float32).clone())
         std = torch.ones(cfg.horizon, cfg.action_dim, device=device) * cfg.initial_std
 
-        history = {"mean": [], "std": [], "best_cost": []}
+        # cost_spread : écart-type / moyenne des coûts des candidats (0 = coût
+        # plat, le tri des élites ne dépend plus que du bruit numérique)
+        history = {"mean": [], "std": [], "best_cost": [], "cost_spread": []}
 
         for iteration in range(cfg.n_iterations):
             # 1. Sample actions
             actions = (mean.unsqueeze(0) + std.unsqueeze(0)
                        * torch.randn(cfg.n_samples, cfg.horizon,
                                       cfg.action_dim, device=device))
-            actions = actions.clamp(cfg.action_low, cfg.action_high)
+            actions = torch.clamp(actions, min=low, max=high)
 
             # 2. Rollout en batch (par chunks si demandé) + 3. coût
             costs = self._rollout_costs(z_current, z_goal, actions)  # (n_samples,)
@@ -135,6 +170,8 @@ class CEMPlanner:
             history["mean"].append(mean.detach().cpu())
             history["std"].append(std.detach().cpu())
             history["best_cost"].append(costs[elite_idx[0]].item())
+            history["cost_spread"].append(
+                (costs.float().std() / costs.float().mean().abs().clamp(min=1e-12)).item())
 
         if return_diagnostics:
             return mean, history
@@ -154,6 +191,8 @@ class CEMPlanner:
             costs : (n_samples,)
         """
         n = actions.shape[0]
+        if self._cost_gen is not None:
+            return torch.rand(n, generator=self._cost_gen, device=self.device)
         chunk = self.config.rollout_chunk if self.config.rollout_chunk > 0 else n
         out = []
         for s in range(0, n, chunk):
@@ -186,8 +225,20 @@ class CEMPlanner:
             return 1 - cos_sim
         elif self.config.cost_type == "mse":
             return ((z_pred_final - z_goal.unsqueeze(0)) ** 2).mean(dim=(-1, -2))
+        elif self.config.cost_type == "weighted_mse":
+            per_patch = ((z_pred_final - z_goal.unsqueeze(0)) ** 2).mean(dim=-1)  # (n, N)
+            return per_patch @ self._patch_weights
         else:
             raise ValueError(f"Unknown cost_type: {self.config.cost_type}")
+
+
+def shift_plan(plan: Optional[torch.Tensor], steps: int = 1) -> Optional[torch.Tensor]:
+    """Plan décalé de `steps` pas (déjà exécutés), complété par des zéros
+    (= action moyenne du dataset en espace normalisé)."""
+    if plan is None:
+        return None
+    steps = min(steps, plan.shape[0])
+    return torch.cat([plan[steps:], torch.zeros_like(plan[:steps])])
 
 
 class MPCController:
@@ -222,8 +273,9 @@ class MPCController:
             action : (action_dim,)
         """
         if self.step_count % self.replan_every == 0:
-            # Replanifier
-            self._cached_plan = self.planner.plan(z_current, z_goal)
+            # Replanifier, en repartant du plan précédent décalé (warm start)
+            self._cached_plan = self.planner.plan(
+                z_current, z_goal, init_mean=shift_plan(self._cached_plan, self.replan_every))
             action_idx = 0
         else:
             action_idx = self.step_count % self.replan_every
