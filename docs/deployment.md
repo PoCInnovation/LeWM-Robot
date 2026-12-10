@@ -11,12 +11,13 @@ Les performances sur 5090 doivent être mesurées sur la machine cible.
 make
 ```
 
-Cette commande installe les dépendances si nécessaire, lit le token dans
-`configs/hf_token.txt`, connecte Hugging Face, vérifie le matériel, lance
-le benchmark puis produit l’archive du rapport. `make all` et `make bench`
-sont équivalents. Le fichier du token est destiné à être versionné selon
-le choix du projet ; il est exclu du contenu du rapport et des logs.
-Une variable `HF_TOKEN` non vide prend priorité sur ce fichier.
+Cette commande installe les dépendances si nécessaire, lit le token Hugging
+Face, connecte Hugging Face, vérifie le matériel, lance le benchmark puis
+produit l’archive du rapport. `make all` et `make bench` sont équivalents.
+
+Le token vient de la variable `HF_TOKEN` ou, à défaut, du fichier local
+`configs/hf_token.txt`. Ce fichier est ignoré par git : ne jamais y
+committer de token. Le token est exclu du contenu du rapport et des logs.
 
 Le benchmark estime la durée des entraînements ; il ne lance pas les
 entraînements complets. Ceux-ci restent accessibles avec `make run`.
@@ -134,7 +135,7 @@ souvent `nvidia-smi -pl`), réserve VRAM de 5 Go.
 
 ```bash
 export HF_TOKEN=hf_...           # accès DINOv3 + dataset
-export WANDB_API_KEY=...         # optionnel : suivi W&B (cf. WANDB.md)
+export WANDB_API_KEY=...         # optionnel : suivi W&B (cf. experiment-tracking.md)
 SMOKE=1 PY_CONFIG=configs/rtx4090.yaml bash run_local.sh   # ~5 min, à faire d’abord
 PY_CONFIG=configs/rtx4090.yaml bash run_local.sh
 ```

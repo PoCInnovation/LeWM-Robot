@@ -67,3 +67,6 @@ runs/
 *.tmp
 *~
 results/benchmark_report_*
+
+# Secrets : jamais dans git (utiliser HF_TOKEN ou ce fichier local)
+configs/hf_token.txt

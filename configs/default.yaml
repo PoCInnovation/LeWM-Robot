@@ -82,7 +82,7 @@ probe:
   weight_decay: 1.0e-4
   hidden_dim: 512
 
-# Suivi W&B — voir WANDB.md
+# Suivi W&B — voir docs/experiment-tracking.md
 # Priorité : options CLI > WANDB_PROJECT / WANDB_MODE > ceci.
 wandb:
   project: "lewm-robot-wm"

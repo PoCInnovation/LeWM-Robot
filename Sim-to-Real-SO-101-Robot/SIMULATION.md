@@ -18,7 +18,7 @@ Dernière mise à jour : **2026-08-04** — branche `leisaac`.
 
 Le but de la simulation n'est **pas** d'entraîner une policy de tâche, mais de
 produire en masse des données de **dynamique du bras** pour le world model
-DINOv3-WM (voir [PIPELINE.md](../PIPELINE.md) à la racine). Le dataset sim doit
+DINOv3-WM (voir [docs/architecture.md](../docs/architecture.md)). Le dataset sim doit
 donc être :
 
 1. au **format LeRobot v3.0 identique au dataset réel** (mêmes features, mêmes

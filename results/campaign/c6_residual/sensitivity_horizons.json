@@ -1,0 +1,410 @@
+{
+  "abs1e-4": {
+    "checkpoint": "/root/LeWM-Robot/results/campaign/c6_residual/A_screen30/L6-wd0.01-do0.1-lr0.0001-abs/predictor.pt",
+    "frameskip": 1,
+    "action_mode": "absolute",
+    "n_states": 128,
+    "n_actions": 64,
+    "elite_fraction": 0.1,
+    "top1_chance": 0.015384615384615385,
+    "elite_chance": 0.1,
+    "horizons": {
+      "1": {
+        "true_rank": 0.2310791015625,
+        "elite_hit": 0.328125,
+        "top1": 0.0546875,
+        "spread_vs_error": 0.16552669412463797,
+        "cost_true": 0.0023356894962489605,
+        "cost_identity": 0.0025164992548525333
+      },
+      "2": {
+        "true_rank": 0.18621826171875,
+        "elite_hit": 0.4609375,
+        "top1": 0.1015625,
+        "spread_vs_error": 0.3624998610202862,
+        "cost_true": 0.0035885809920728207,
+        "cost_identity": 0.003879779949784279
+      },
+      "4": {
+        "true_rank": 0.1026611328125,
+        "elite_hit": 0.65625,
+        "top1": 0.203125,
+        "spread_vs_error": 0.689928746051173,
+        "cost_true": 0.0052171251736581326,
+        "cost_identity": 0.005674181971698999
+      },
+      "8": {
+        "true_rank": 0.06951904296875,
+        "elite_hit": 0.765625,
+        "top1": 0.234375,
+        "spread_vs_error": 1.0495622825006934,
+        "cost_true": 0.007455387618392706,
+        "cost_identity": 0.009425769560039043
+      },
+      "12": {
+        "true_rank": 0.0562744140625,
+        "elite_hit": 0.828125,
+        "top1": 0.21875,
+        "spread_vs_error": 1.1627377055497918,
+        "cost_true": 0.009669272229075432,
+        "cost_identity": 0.0138423265889287
+      },
+      "16": {
+        "true_rank": 0.05615234375,
+        "elite_hit": 0.859375,
+        "top1": 0.2734375,
+        "spread_vs_error": 1.2260923265856034,
+        "cost_true": 0.011519638821482658,
+        "cost_identity": 0.01861886866390705
+      },
+      "20": {
+        "true_rank": 0.0543212890625,
+        "elite_hit": 0.859375,
+        "top1": 0.25,
+        "spread_vs_error": 1.2726380223910239,
+        "cost_true": 0.013178635388612747,
+        "cost_identity": 0.024317575618624687
+      }
+    }
+  },
+  "res1e-4": {
+    "checkpoint": "/root/LeWM-Robot/results/campaign/c6_residual/A_screen30/L6-wd0.01-do0.1-lr0.0001-res/predictor.pt",
+    "frameskip": 1,
+    "action_mode": "absolute",
+    "n_states": 128,
+    "n_actions": 64,
+    "elite_fraction": 0.1,
+    "top1_chance": 0.015384615384615385,
+    "elite_chance": 0.1,
+    "horizons": {
+      "1": {
+        "true_rank": 0.37725830078125,
+        "elite_hit": 0.171875,
+        "top1": 0.03125,
+        "spread_vs_error": 0.035569505073439624,
+        "cost_true": 0.002312455791980028,
+        "cost_identity": 0.0025164992548525333
+      },
+      "2": {
+        "true_rank": 0.33001708984375,
+        "elite_hit": 0.2578125,
+        "top1": 0.0625,
+        "spread_vs_error": 0.07537305466331369,
+        "cost_true": 0.0035985573194921017,
+        "cost_identity": 0.003879779949784279
+      },
+      "4": {
+        "true_rank": 0.2725830078125,
+        "elite_hit": 0.3046875,
+        "top1": 0.046875,
+        "spread_vs_error": 0.1444316936176364,
+        "cost_true": 0.005354762077331543,
+        "cost_identity": 0.005674181971698999
+      },
+      "8": {
+        "true_rank": 0.23919677734375,
+        "elite_hit": 0.3125,
+        "top1": 0.0625,
+        "spread_vs_error": 0.2330837405785174,
+        "cost_true": 0.008317744359374046,
+        "cost_identity": 0.009425769560039043
+      },
+      "12": {
+        "true_rank": 0.23260498046875,
+        "elite_hit": 0.3203125,
+        "top1": 0.078125,
+        "spread_vs_error": 0.25545697552014757,
+        "cost_true": 0.011935466900467873,
+        "cost_identity": 0.0138423265889287
+      },
+      "16": {
+        "true_rank": 0.23504638671875,
+        "elite_hit": 0.3125,
+        "top1": 0.0625,
+        "spread_vs_error": 0.2728179020916601,
+        "cost_true": 0.014992941170930862,
+        "cost_identity": 0.01861886866390705
+      },
+      "20": {
+        "true_rank": 0.21282958984375,
+        "elite_hit": 0.328125,
+        "top1": 0.0625,
+        "spread_vs_error": 0.293005256492415,
+        "cost_true": 0.017363324761390686,
+        "cost_identity": 0.024317575618624687
+      }
+    }
+  },
+  "abs3e-4": {
+    "checkpoint": "/root/LeWM-Robot/results/campaign/c6_residual/A_screen30/L6-wd0.01-do0.1-lr0.0003-abs/predictor.pt",
+    "frameskip": 1,
+    "action_mode": "absolute",
+    "n_states": 128,
+    "n_actions": 64,
+    "elite_fraction": 0.1,
+    "top1_chance": 0.015384615384615385,
+    "elite_chance": 0.1,
+    "horizons": {
+      "1": {
+        "true_rank": 0.13079833984375,
+        "elite_hit": 0.625,
+        "top1": 0.1015625,
+        "spread_vs_error": 0.5450733165145291,
+        "cost_true": 0.0023283245973289013,
+        "cost_identity": 0.0025164992548525333
+      },
+      "2": {
+        "true_rank": 0.09674072265625,
+        "elite_hit": 0.6875,
+        "top1": 0.234375,
+        "spread_vs_error": 0.9354372432569231,
+        "cost_true": 0.003622128628194332,
+        "cost_identity": 0.003879779949784279
+      },
+      "4": {
+        "true_rank": 0.05377197265625,
+        "elite_hit": 0.84375,
+        "top1": 0.3125,
+        "spread_vs_error": 1.44225142699896,
+        "cost_true": 0.005216320510953665,
+        "cost_identity": 0.005674181971698999
+      },
+      "8": {
+        "true_rank": 0.026611328125,
+        "elite_hit": 0.9453125,
+        "top1": 0.3515625,
+        "spread_vs_error": 2.058183806064938,
+        "cost_true": 0.006959973368793726,
+        "cost_identity": 0.009425769560039043
+      },
+      "12": {
+        "true_rank": 0.0250244140625,
+        "elite_hit": 0.9453125,
+        "top1": 0.4375,
+        "spread_vs_error": 2.3052052288120324,
+        "cost_true": 0.008428163826465607,
+        "cost_identity": 0.0138423265889287
+      },
+      "16": {
+        "true_rank": 0.03173828125,
+        "elite_hit": 0.9453125,
+        "top1": 0.390625,
+        "spread_vs_error": 2.430550992775627,
+        "cost_true": 0.00962880253791809,
+        "cost_identity": 0.01861886866390705
+      },
+      "20": {
+        "true_rank": 0.02545166015625,
+        "elite_hit": 0.9609375,
+        "top1": 0.4765625,
+        "spread_vs_error": 2.5680284937367976,
+        "cost_true": 0.0103801554068923,
+        "cost_identity": 0.024317575618624687
+      }
+    }
+  },
+  "res3e-4": {
+    "checkpoint": "/root/LeWM-Robot/results/campaign/c6_residual/A_screen30/L6-wd0.01-do0.1-lr0.0003-res/predictor.pt",
+    "frameskip": 1,
+    "action_mode": "absolute",
+    "n_states": 128,
+    "n_actions": 64,
+    "elite_fraction": 0.1,
+    "top1_chance": 0.015384615384615385,
+    "elite_chance": 0.1,
+    "horizons": {
+      "1": {
+        "true_rank": 0.36871337890625,
+        "elite_hit": 0.2265625,
+        "top1": 0.0234375,
+        "spread_vs_error": 0.06057988372956865,
+        "cost_true": 0.002315574325621128,
+        "cost_identity": 0.0025164992548525333
+      },
+      "2": {
+        "true_rank": 0.30389404296875,
+        "elite_hit": 0.2421875,
+        "top1": 0.078125,
+        "spread_vs_error": 0.12294099169134379,
+        "cost_true": 0.003603141289204359,
+        "cost_identity": 0.003879779949784279
+      },
+      "4": {
+        "true_rank": 0.30328369140625,
+        "elite_hit": 0.25,
+        "top1": 0.0390625,
+        "spread_vs_error": 0.23818970820391952,
+        "cost_true": 0.005376044195145369,
+        "cost_identity": 0.005674181971698999
+      },
+      "8": {
+        "true_rank": 0.256103515625,
+        "elite_hit": 0.3125,
+        "top1": 0.046875,
+        "spread_vs_error": 0.38009626173483824,
+        "cost_true": 0.008152216672897339,
+        "cost_identity": 0.009425769560039043
+      },
+      "12": {
+        "true_rank": 0.23443603515625,
+        "elite_hit": 0.3359375,
+        "top1": 0.109375,
+        "spread_vs_error": 0.40253021223509206,
+        "cost_true": 0.011343917809426785,
+        "cost_identity": 0.0138423265889287
+      },
+      "16": {
+        "true_rank": 0.2501220703125,
+        "elite_hit": 0.3046875,
+        "top1": 0.0859375,
+        "spread_vs_error": 0.400525635731977,
+        "cost_true": 0.014133425429463387,
+        "cost_identity": 0.01861886866390705
+      },
+      "20": {
+        "true_rank": 0.243408203125,
+        "elite_hit": 0.3515625,
+        "top1": 0.0859375,
+        "spread_vs_error": 0.39283057294915846,
+        "cost_true": 0.01665077544748783,
+        "cost_identity": 0.024317575618624687
+      }
+    }
+  },
+  "RH8": {
+    "checkpoint": "/root/LeWM-Robot/results/campaign/c4_multistep/best_predictor.pt",
+    "frameskip": 5,
+    "action_mode": "delta",
+    "n_states": 128,
+    "n_actions": 64,
+    "elite_fraction": 0.1,
+    "top1_chance": 0.015384615384615385,
+    "elite_chance": 0.1,
+    "horizons": {
+      "1": {
+        "true_rank": 0.269287109375,
+        "elite_hit": 0.34375,
+        "top1": 0.1328125,
+        "spread_vs_error": 0.19539072089006596,
+        "cost_true": 0.005531979724764824,
+        "cost_identity": 0.0072870985604822636
+      },
+      "2": {
+        "true_rank": 0.15570068359375,
+        "elite_hit": 0.5859375,
+        "top1": 0.15625,
+        "spread_vs_error": 0.4679470889352868,
+        "cost_true": 0.00763191981241107,
+        "cost_identity": 0.013183984905481339
+      },
+      "4": {
+        "true_rank": 0.0914306640625,
+        "elite_hit": 0.75,
+        "top1": 0.328125,
+        "spread_vs_error": 0.9256409227191982,
+        "cost_true": 0.010269382037222385,
+        "cost_identity": 0.02431437000632286
+      },
+      "8": {
+        "true_rank": 0.03662109375,
+        "elite_hit": 0.90625,
+        "top1": 0.4375,
+        "spread_vs_error": 1.6263675195762761,
+        "cost_true": 0.012076245620846748,
+        "cost_identity": 0.04949670284986496
+      },
+      "12": {
+        "true_rank": 0.030029296875,
+        "elite_hit": 0.9375,
+        "top1": 0.4765625,
+        "spread_vs_error": 1.9276693827054365,
+        "cost_true": 0.013782817870378494,
+        "cost_identity": 0.06734863668680191
+      },
+      "16": {
+        "true_rank": 0.029052734375,
+        "elite_hit": 0.9375,
+        "top1": 0.4765625,
+        "spread_vs_error": 2.173511531898442,
+        "cost_true": 0.01454947330057621,
+        "cost_identity": 0.08206723630428314
+      },
+      "20": {
+        "true_rank": 0.033203125,
+        "elite_hit": 0.9296875,
+        "top1": 0.3984375,
+        "spread_vs_error": 2.347521904455115,
+        "cost_true": 0.014911268837749958,
+        "cost_identity": 0.09492205083370209
+      }
+    }
+  },
+  "c3_real": {
+    "checkpoint": "/root/LeWM-Robot/results/campaign/c3_real/best_predictor.pt",
+    "frameskip": 5,
+    "action_mode": "delta",
+    "n_states": 128,
+    "n_actions": 64,
+    "elite_fraction": 0.1,
+    "top1_chance": 0.015384615384615385,
+    "elite_chance": 0.1,
+    "horizons": {
+      "1": {
+        "true_rank": 0.28875732421875,
+        "elite_hit": 0.359375,
+        "top1": 0.109375,
+        "spread_vs_error": 0.13208660164288982,
+        "cost_true": 0.005422273185104132,
+        "cost_identity": 0.0072870985604822636
+      },
+      "2": {
+        "true_rank": 0.18255615234375,
+        "elite_hit": 0.5,
+        "top1": 0.09375,
+        "spread_vs_error": 0.32954909900035223,
+        "cost_true": 0.008102614432573318,
+        "cost_identity": 0.013183984905481339
+      },
+      "4": {
+        "true_rank": 0.20660400390625,
+        "elite_hit": 0.5078125,
+        "top1": 0.1328125,
+        "spread_vs_error": 0.6469958233649802,
+        "cost_true": 0.012769040651619434,
+        "cost_identity": 0.02431437000632286
+      },
+      "8": {
+        "true_rank": 0.129638671875,
+        "elite_hit": 0.6953125,
+        "top1": 0.21875,
+        "spread_vs_error": 0.946689681767563,
+        "cost_true": 0.018309734761714935,
+        "cost_identity": 0.04949670284986496
+      },
+      "12": {
+        "true_rank": 0.109130859375,
+        "elite_hit": 0.7265625,
+        "top1": 0.25,
+        "spread_vs_error": 1.1026336137607844,
+        "cost_true": 0.021187178790569305,
+        "cost_identity": 0.06734863668680191
+      },
+      "16": {
+        "true_rank": 0.09326171875,
+        "elite_hit": 0.671875,
+        "top1": 0.25,
+        "spread_vs_error": 1.1931868994491026,
+        "cost_true": 0.02303917519748211,
+        "cost_identity": 0.08206723630428314
+      },
+      "20": {
+        "true_rank": 0.0948486328125,
+        "elite_hit": 0.6640625,
+        "top1": 0.1484375,
+        "spread_vs_error": 1.1701368645711072,
+        "cost_true": 0.025871828198432922,
+        "cost_identity": 0.09492205083370209
+      }
+    }
+  }
+}
